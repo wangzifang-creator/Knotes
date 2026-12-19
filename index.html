@@ -254,6 +254,7 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Micros
   <div id="listView">
     <section class="card">
       <input id="searchIn" placeholder="搜索课程名、笔记内容或日期…">
+      <button class="stat-fold" data-act="exportNotes" style="margin-top:9px">📤 导出所有笔记</button>
       <button class="fs-toggle" data-act="toggleFs">
         <span>🔧 筛选排序</span>
         <span class="fs-cur" id="fsCur">全部 · 从后到前</span>
@@ -476,6 +477,7 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Micros
       </label>
       <div class="thumbs" id="fThumbs"></div>
     </div>
+    </div>
     <div class="nblock" style="margin-top:10px">
       <div class="lb">📖 作业</div>
       <textarea id="fHw" class="nbox nbox-sm" placeholder="本次作业内容、截止日期…"></textarea>
@@ -506,6 +508,41 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Micros
     <div class="dlg-btns">
       <button class="btn-g" data-act="qCancel">取消</button>
       <button class="btn-p" data-act="qSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出笔记 -->
+<div class="mask" id="exportMask" hidden>
+  <div class="dlg">
+    <h3>📤 导出所有笔记</h3>
+    <p style="font-size:12.5px;color:#8a949e;margin:0 0 12px;line-height:1.6">把每节课的课堂笔记、作业、老师评语和配图汇总导出。选一种格式：</p>
+    <button class="big" data-act="doExport" data-fmt="doc">
+      <b>📘 Word 文档（.doc）</b>
+      <span>带目录和跳转链接，可用 Word/WPS 打开编辑</span>
+    </button>
+    <button class="big" data-act="doExport" data-fmt="epub">
+      <b>📖 EPUB 电子书（.epub）</b>
+      <span>带目录，适合手机/阅读器 App 看书</span>
+    </button>
+    <button class="big" data-act="doExport" data-fmt="pdf">
+      <b>📕 PDF（.pdf）</b>
+      <span>带可点击目录，适合打印、存档、分享</span>
+    </button>
+    <button class="big" data-act="doExport" data-fmt="md">
+      <b>📄 Markdown（.md）</b>
+      <span>排版清晰，适合阅读、打印、存档</span>
+    </button>
+    <button class="big" data-act="doExport" data-fmt="txt">
+      <b>📃 纯文本（.txt）</b>
+      <span>通用格式，任何设备都能打开</span>
+    </button>
+    <button class="big" data-act="doExport" data-fmt="json">
+      <b>🗂 完整数据（.json）</b>
+      <span>含全部字段与图片，可用于备份/迁移</span>
+    </button>
+    <div class="dlg-btns">
+      <button class="btn-g" data-act="exportCancel">取消</button>
     </div>
   </div>
 </div>
@@ -587,6 +624,358 @@ function toast(msg){
   var t=$('#toast'); if(!t) return;
   t.textContent=msg; t.classList.add('show');
   clearTimeout(t._tm); t._tm=setTimeout(function(){ t.classList.remove('show'); },1600);
+}
+
+/* ===== 导出所有笔记 ===== */
+var DOW_CN=['周日','周一','周二','周三','周四','周五','周六'];
+function openExportMask(){ var m=$('#exportMask'); if(m) m.hidden=false; }
+function closeExportMask(){ var m=$('#exportMask'); if(m) m.hidden=true; }
+// 收集有笔记内容的课程，按日期升序
+function collectNotes(){
+  var arr=[];
+  for(var i=0;i<courses.length;i++){
+    var c=courses[i];
+    var hasImg=Array.isArray(c.images) && c.images.length;
+    if((c.notes&&c.notes.trim()) || (c.hw&&c.hw.trim()) || (c.tc&&c.tc.trim()) || hasImg){
+      arr.push(c);
+    }
+  }
+  arr.sort(function(a,b){
+    var d=(a.date+a.start).localeCompare(b.date+b.start);
+    return d;
+  });
+  return arr;
+}
+function buildNotesText(fmt){
+  var list=collectNotes();
+  var name='我的课时本';
+  if(fmt==='json'){
+    return JSON.stringify({
+      app:name, exportedAt:new Date().toISOString(),
+      count:list.length,
+      notes:list.map(function(c){
+        return {date:c.date, time:(c.start||'')+(c.end?('–'+c.end):''),
+          title:titleOf(c), done:!!c.done,
+          notes:c.notes||'', homework:c.hw||'', teacherComment:c.tc||'',
+          images:Array.isArray(c.images)?c.images:[]};
+      })
+    }, null, 2);
+  }
+  var L=[];
+  if(fmt==='md'){
+    L.push('# '+name+' · 笔记汇总');
+    L.push('');
+    L.push('> 共 '+list.length+' 条笔记 · 导出于 '+new Date().toLocaleString('zh-CN'));
+    L.push('');
+    if(!list.length){ L.push('_暂无笔记_'); }
+    list.forEach(function(c){
+      var dow=DOW_CN[parseYmd(c.date).getDay()]||'';
+      var tm=c.start ? (' '+c.start+(c.end?('–'+c.end):'')) : '';
+      L.push('## '+c.date+'（'+dow+'）'+tm);
+      L.push('');
+      L.push('**课程**：'+titleOf(c)+'　**状态**：'+(c.done?'已上':'待上'));
+      L.push('');
+      if(c.notes&&c.notes.trim()){ L.push('### 📌 课堂笔记'); L.push(''); L.push(c.notes.trim()); L.push(''); }
+      if(c.hw&&c.hw.trim()){ L.push('### 📖 作业'); L.push(''); L.push(c.hw.trim()); L.push(''); }
+      if(c.tc&&c.tc.trim()){ L.push('### ✍️ 老师批改评语'); L.push(''); L.push(c.tc.trim()); L.push(''); }
+      if(Array.isArray(c.images)&&c.images.length){
+        L.push('### 🖼 配图'); L.push('');
+        c.images.forEach(function(img,i){ L.push('![配图'+(i+1)+']('+img+')'); });
+        L.push('');
+      }
+      L.push('---'); L.push('');
+    });
+    return L.join('\n');
+  }
+  // txt
+  L.push(name+' · 笔记汇总');
+  L.push('共 '+list.length+' 条笔记 · 导出于 '+new Date().toLocaleString('zh-CN'));
+  L.push('========================================');
+  L.push('');
+  if(!list.length){ L.push('（暂无笔记）'); }
+  list.forEach(function(c,idx){
+    var dow=DOW_CN[parseYmd(c.date).getDay()]||'';
+    var tm=c.start ? (' '+c.start+(c.end?('–'+c.end):'')) : '';
+    L.push('【第'+(idx+1)+'条】'+c.date+'（'+dow+'）'+tm);
+    L.push('课程：'+titleOf(c)+'　状态：'+(c.done?'已上':'待上'));
+    L.push('----------------------------------------');
+    if(c.notes&&c.notes.trim()){ L.push('📌 课堂笔记：'); L.push(c.notes.trim()); L.push(''); }
+    if(c.hw&&c.hw.trim()){ L.push('📖 作业：'); L.push(c.hw.trim()); L.push(''); }
+    if(c.tc&&c.tc.trim()){ L.push('✍️ 老师批改评语：'); L.push(c.tc.trim()); L.push(''); }
+    if(Array.isArray(c.images)&&c.images.length){
+      L.push('🖼 配图（'+c.images.length+'张，见JSON导出或原记录）：');
+      L.push('');
+    }
+    L.push('');
+  });
+  return L.join('\n');
+}
+
+/* ===== Word / EPUB / PDF 生成器（离线，无外部依赖） ===== */
+function _nl2br(s){ return esc(s).replace(/\n/g,'<br>'); }
+function _diag(){ return '共 '+(window.__expN||0)+' 条 · 导出于 '+new Date().toLocaleString('zh-CN'); }
+
+/* --- Word (.doc)：Word/WPS 可打开的 HTML，含书签目录+超链接 --- */
+function buildWordDoc(list,title){
+  var css='body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;line-height:1.7;max-width:800px;margin:0 auto;padding:24px;}'+
+    'h1{font-size:22pt;} h2{font-size:14pt;border-bottom:1px solid #ccc;padding-bottom:4px;margin-top:22px;}'+
+    'h3{font-size:12pt;color:#333;margin:12px 0 4px;} .meta{color:#666;font-size:10pt;} '+
+    'a{color:#3b82f6;text-decoration:none;} .card{margin:16px 0;padding:10px 0;border-top:1px solid #eee;} '+
+    'img{max-width:100%;max-height:420px;} ol.toc li{margin:3px 0;}';
+  var h='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">'+
+    '<head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+css+'</style></head><body>';
+  h+='<h1>'+esc(title)+'</h1><p class="meta">'+_diag()+'</p>';
+  h+='<h2><a name="toc"></a>📑 目录</h2><ol class="toc">';
+  list.forEach(function(c,i){ h+='<li><a href="#note'+(i+1)+'">'+esc(c.date)+' '+esc(c.start||'')+(c.end?'–'+esc(c.end):'')+' · '+esc(titleOf(c))+'</a></li>'; });
+  h+='</ol><hr>';
+  list.forEach(function(c,i){
+    h+='<div class="card"><h2><a name="note'+(i+1)+'"></a>'+(i+1)+'. '+esc(c.date)+' '+esc(c.start||'')+(c.end?'–'+esc(c.end):'')+' · '+esc(titleOf(c))+'</h2>';
+    h+='<p class="meta">状态：'+(c.done?'已上':'待上')+'</p>';
+    if(c.notes&&c.notes.trim()) h+='<h3>📌 课堂笔记</h3><p>'+_nl2br(c.notes)+'</p>';
+    if(c.hw&&c.hw.trim()) h+='<h3>📖 作业</h3><p>'+_nl2br(c.hw)+'</p>';
+    if(c.tc&&c.tc.trim()) h+='<h3>✍️ 老师批改评语</h3><p>'+_nl2br(c.tc)+'</p>';
+    (c.images||[]).forEach(function(src){ h+='<p><img src="'+src+'"></p>'; });
+    h+='<p><a href="#toc">↑ 返回目录</a></p></div>';
+  });
+  h+='</body></html>';
+  return '\ufeff'+h;
+}
+
+/* --- ZIP（store 模式）+ CRC32，供 EPUB 使用 --- */
+var _CRC=(function(){var t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++){c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);}t[n]=c>>>0;}return t;})();
+function _crc32(buf){var c=0xFFFFFFFF;for(var i=0;i<buf.length;i++){c=_CRC[(c^buf[i])&0xFF]^(c>>>8);}return (c^0xFFFFFFFF)>>>0;}
+function _makeZip(files){
+  var enc=new TextEncoder(),parts=[],central=[],offset=0;
+  files.forEach(function(f){
+    var nb=enc.encode(f.name),data=f.data,crc=_crc32(data);
+    var lh=new Uint8Array(30+nb.length),dv=new DataView(lh.buffer);
+    dv.setUint32(0,0x04034b50,true);dv.setUint16(4,20,true);dv.setUint16(6,0x0800,true);
+    dv.setUint16(8,0,true);dv.setUint16(10,0,true);dv.setUint16(12,0,true);
+    dv.setUint32(14,crc,true);dv.setUint32(18,data.length,true);dv.setUint32(22,data.length,true);
+    dv.setUint16(26,nb.length,true);dv.setUint16(28,0,true);lh.set(nb,30);
+    parts.push(lh);parts.push(data);
+    var ch=new Uint8Array(46+nb.length),cv=new DataView(ch.buffer);
+    cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);
+    cv.setUint16(8,0x0800,true);cv.setUint16(10,0,true);cv.setUint16(12,0,true);cv.setUint16(14,0,true);
+    cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);
+    cv.setUint16(28,nb.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);
+    cv.setUint16(34,0,true);cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,offset,true);
+    ch.set(nb,46);central.push(ch);offset+=lh.length+data.length;
+  });
+  var cdSize=central.reduce(function(s,c){return s+c.length;},0);
+  var end=new Uint8Array(22),ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);
+  ev.setUint32(12,cdSize,true);ev.setUint32(16,offset,true);
+  var all=parts.concat(central);all.push(end);
+  var total=all.reduce(function(s,p){return s+p.length;},0);
+  var out=new Uint8Array(total),pos=0;all.forEach(function(p){out.set(p,pos);pos+=p.length;});
+  return out;
+}
+
+/* --- EPUB 3.0 电子书：NCX+nav 双目录，页内返回目录链接 --- */
+function buildEpub(list,title){
+  var enc=new TextEncoder(),u8=function(s){return enc.encode(s);},files=[];
+  files.push({name:'mimetype',data:u8('application/epub+zip')});
+  files.push({name:'META-INF/container.xml',data:u8('<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')});
+  var manifest='<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'+
+    '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="style.css" media-type="text/css"/>';
+  var spine='<itemref idref="nav"/>',navPoints='',navToc='',idx=1;
+  list.forEach(function(c){var id='note'+idx;
+    manifest+='<item id="'+id+'" href="'+id+'.xhtml" media-type="application/xhtml+xml"/>';
+    spine+='<itemref idref="'+id+'"/>';
+    navPoints+='<navPoint id="np'+idx+'" playOrder="'+idx+'"><navLabel><text>'+esc(c.date)+' '+esc(titleOf(c))+'</text></navLabel><content src="'+id+'.xhtml"/></navPoint>';
+    navToc+='<li><a href="'+id+'.xhtml">'+esc(c.date)+' '+esc(c.start||'')+(c.end?'–'+esc(c.end):'')+' · '+esc(titleOf(c))+'</a></li>';idx++;});
+  var opf='<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">'+
+    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">kb-notes</dc:identifier>'+
+    '<dc:title>'+esc(title)+'</dc:title><dc:language>zh-CN</dc:language></metadata>'+
+    '<manifest>'+manifest+'</manifest><spine toc="ncx">'+spine+'</spine></package>';
+  files.push({name:'OEBPS/content.opf',data:u8(opf)});
+  files.push({name:'OEBPS/style.css',data:u8('body{font-family:"PingFang SC",sans-serif;line-height:1.7;margin:0 auto;max-width:600px;padding:16px;}h1{font-size:1.4em;}h3{color:#333;}a{color:#3b82f6;text-decoration:none;}.meta{color:#666;font-size:.85em;}img{max-width:100%;}')});
+  files.push({name:'OEBPS/nav.xhtml',data:u8('<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8"/><title>'+esc(title)+'</title><link rel="stylesheet" href="style.css"/></head><body><nav epub:type="toc" xmlns:epub="http://www.idpf.org/2007/ops"><h1>📑 目录</h1><p class="meta">'+esc(_diag())+'</p><ol>'+navToc+'</ol></nav></body></html>')});
+  files.push({name:'OEBPS/toc.ncx',data:u8('<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="kb-notes"/></head><docTitle><text>'+esc(title)+'</text></docTitle><navMap>'+navPoints+'</navMap></ncx>')});
+  idx=1;
+  list.forEach(function(c){
+    var body='<h1>'+idx+'. '+esc(c.date)+' '+esc(c.start||'')+(c.end?'–'+esc(c.end):'')+'</h1>';
+    body+='<p class="meta">课程：'+esc(titleOf(c))+'　状态：'+(c.done?'已上':'待上')+'</p>';
+    if(c.notes&&c.notes.trim()) body+='<h3>📌 课堂笔记</h3><p>'+_nl2br(c.notes)+'</p>';
+    if(c.hw&&c.hw.trim()) body+='<h3>📖 作业</h3><p>'+_nl2br(c.hw)+'</p>';
+    if(c.tc&&c.tc.trim()) body+='<h3>✍️ 老师批改评语</h3><p>'+_nl2br(c.tc)+'</p>';
+    (c.images||[]).forEach(function(src){ body+='<p><img src="'+src+'"/></p>'; });
+    body+='<p><a href="nav.xhtml">↑ 返回目录</a></p>';
+    files.push({name:'OEBPS/note'+idx+'.xhtml',data:u8('<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8"/><link rel="stylesheet" href="style.css"/></head><body>'+body+'</body></html>')});idx++;});
+  return _makeZip(files);
+}
+
+/* --- PDF：手写生成器，目录页+可点击跳转链接，中文用 Adobe CID 字体引用 --- */
+function _u16hex(str){var h='';for(var i=0;i<str.length;i++){var c=str.charCodeAt(i);h+=('0000'+c.toString(16)).slice(-4);}return h;}
+function buildPDFDoc(list,title){
+  function T(x,y,size,str,color){return 'BT /F1 '+size+' Tf '+(color||'0 0 0')+' rg '+x+' '+y+' Td <'+_u16hex(str)+'> Tj ET\n';}
+  var PW=595,PH=842,ML=72,MR=523;
+  var pages=[],cur='',yy=0;
+  function newPage(){ if(cur) pages.push(cur); cur=''; yy=PH-72; }
+  function out(s){ cur+=s; }
+  function wrap(str,x,size,leading){
+    var max=Math.max(1,Math.floor((MR-x)/(size*1.05))),res=[],line='';
+    for(var i=0;i<str.length;i++){ var ch=str[i];
+      if(ch==='\n'){ res.push(line); line=''; continue; }
+      if(line.length>=max){ res.push(line); line=''; }
+      line+=ch; }
+    if(line) res.push(line);
+    res.forEach(function(l){ out(T(x,yy,size,l)); yy-=leading; });
+  }
+  newPage();
+  out(T(ML,yy,20,title,'0.1 0.3 0.6')); yy-=25;
+  out(T(ML,yy,10,_diag(),'0.4 0.4 0.4')); yy-=24;
+  out(T(ML,yy,14,'目录','0 0 0')); yy-=20;
+  var tocLinks=[],backLinks=[];
+  list.forEach(function(c,i){
+    if(yy<90){ pages.push(cur); cur=''; yy=PH-72; }
+    var line=(i+1)+'. '+c.date+' '+(c.start||'')+(c.end?'–'+c.end:'')+' '+titleOf(c);
+    out(T(ML+12,yy+3,11,line));
+    tocLinks.push({y:yy,textLine:line,pagesBefore:pages.length,item:i});
+    yy-=18; });
+  var tocPages=pages.length+1;
+  list.forEach(function(c){
+    newPage();
+    out(T(ML,yy,15,c.date+' '+(c.start||'')+(c.end?'–'+c.end:''))); yy-=22;
+    out(T(ML,yy,10,'课程：'+titleOf(c)+'  状态：'+(c.done?'已上':'待上'),'0.4 0.4 0.4')); yy-=22;
+    function para(l,v){ if(!v) return; out(T(ML,yy,11,l,'0.2 0.2 0.2')); yy-=16; wrap(String(v),ML+8,10,14); yy-=5; }
+    if(c.notes&&c.notes.trim()) para('【课堂笔记】',c.notes);
+    if(c.hw&&c.hw.trim()) para('【作业】',c.hw);
+    if(c.tc&&c.tc.trim()) para('【老师批改评语】',c.tc);
+    (c.images||[]).forEach(function(){ out(T(ML,yy,9,'［图片未嵌入，可在Word/EPUB中查看］','0.5 0.5 0.5')); yy-=14; });
+    out(T(ML,60,10,'↑ 返回目录','0.2 0.5 0.9'));
+    backLinks.push(pages.length);
+  });
+  pages.push(cur);
+  var nPages=pages.length,annots=[];
+  for(var p=0;p<nPages;p++) annots.push([]);
+  tocLinks.forEach(function(l){ var pg=l.pagesBefore+1; if(pg<1) pg=1;
+    annots[pg-1].push({rect:[ML+12,l.y-3,400,l.y+10],dest:tocPages+1+l.item}); });
+  backLinks.forEach(function(pi){ annots[pi].push({rect:[72,55,130,68],dest:1}); });
+  var B=[],pageObjNums=[],contentObjNums=[],nextNum=6;
+  for(var p=0;p<nPages;p++){contentObjNums.push(nextNum);pageObjNums.push(nextNum+1);nextNum+=2;}
+  var annotNum=nextNum;
+  B[1]='<< /Type /Catalog /Pages 2 0 R >>';
+  B[2]='<< /Type /Pages /Count '+nPages+' /Kids ['+pageObjNums.map(function(n){return n+' 0 R';}).join(' ')+'] >>';
+  B[3]='<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [4 0 R] >>';
+  B[4]='<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /FontDescriptor << /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /Ascent 800 /Descent -200 /CapHeight 700 /ItalicAngle 0 /StemV 80 >> >>';
+  for(var p2=0;p2<nPages;p2++){
+    var stream=pages[p2];
+    B[contentObjNums[p2]]='<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream';
+    var refs=[];
+    annots[p2].forEach(function(a){
+      var num=annotNum++;
+      B[num]='<< /Type /Annot /Subtype /Link /Rect ['+a.rect.join(' ')+'] /Border [0 0 1] /Dest ['+pageObjNums[a.dest-1]+' 0 R /Fit] >>';
+      refs.push(num+' 0 R');
+    });
+    B[pageObjNums[p2]]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+contentObjNums[p2]+' 0 R'+(refs.length?' /Annots ['+refs.join(' ')+']':'')+' >>';
+  }
+  var maxNum=annotNum-1,pdf='%PDF-1.4\n',offs=[];
+  for(var n=1;n<=maxNum;n++){offs[n]=pdf.length;pdf+=n+' 0 obj\n'+B[n]+'\nendobj\n';}
+  var xref=pdf.length;
+  pdf+='xref\n0 '+(maxNum+1)+'\n0000000000 65535 f \n';
+  for(var n2=1;n2<=maxNum;n2++){pdf+=('0000000000'+offs[n2]).slice(-10)+' 00000 n \n';}
+  pdf+='trailer\n<< /Size '+(maxNum+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';
+  return new TextEncoder().encode(pdf);
+}
+function doExport(fmt){
+  var list=[];
+  try{ list=collectNotes(); }catch(e){ list=[]; }
+  if(!list.length){ toast('还没有任何笔记可导出'); closeExportMask(); return; }
+  window.__expN=list.length;
+  var d=new Date(), stamp=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes());
+  var title='我的课时本 · 笔记汇总';
+  // 二进制格式（EPUB/PDF）走 Blob；文本格式走原逻辑
+  if(fmt==='epub'||fmt==='pdf'){
+    try{
+      var data = fmt==='epub' ? buildEpub(list,title) : buildPDFDoc(list,title);
+      var mime = fmt==='epub' ? 'application/epub+zip' : 'application/pdf';
+      var fname='课时本笔记_'+stamp+'.'+(fmt==='epub'?'epub':'pdf');
+      var blob=new Blob([data],{type:mime});
+      var isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+      if(isIOS&&navigator.canShare){
+        try{var file=new File([blob],fname,{type:mime});
+          if(navigator.canShare({files:[file]})){
+            navigator.share({files:[file],title:'课时本笔记'}).then(function(){closeExportMask();toast('已导出 '+list.length+' 条');}).catch(function(){});
+            return;
+          }}catch(e){}
+      }
+      var url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download=fname;a.style.display='none';document.body.appendChild(a);a.click();
+      setTimeout(function(){document.body.removeChild(a);URL.revokeObjectURL(url);},400);
+      closeExportMask();toast('已导出 '+list.length+' 条笔记');
+    }catch(e){ toast('生成失败：'+(e&&e.message||e)); }
+    return;
+  }
+  if(fmt==='doc'){
+    try{
+      var html=buildWordDoc(list,title);
+      var fname='课时本笔记_'+stamp+'.doc';
+      var isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+      var blob=new Blob(['\ufeff'+html],{type:'application/msword;charset=utf-8'});
+      if(isIOS&&navigator.canShare){
+        try{var file=new File([blob],fname,{type:'application/msword'});
+          if(navigator.canShare({files:[file]})){
+            navigator.share({files:[file],title:'课时本笔记'}).then(function(){closeExportMask();toast('已导出 '+list.length+' 条');}).catch(function(){});
+            return;
+          }}catch(e){}
+      }
+      var url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download=fname;a.style.display='none';document.body.appendChild(a);a.click();
+      setTimeout(function(){document.body.removeChild(a);URL.revokeObjectURL(url);},400);
+      closeExportMask();toast('已导出 '+list.length+' 条笔记');
+    }catch(e){ toast('生成失败：'+(e&&e.message||e)); }
+    return;
+  }
+  var ext=fmt==='md'?'md':(fmt==='json'?'json':'txt');
+  var mime=fmt==='json'?'application/json':(fmt==='md'?'text/markdown':'text/plain');
+  var body='';
+  try{ body=buildNotesText(fmt); }
+  catch(e){ toast('生成内容失败：'+(e&&e.message||e)); return; }
+  var fname='课时本笔记_'+stamp+'.'+ext;
+  var text='\ufeff'+body;
+
+  // iOS（iPhone/iPad）Safari 不支持 a[download] 下载 Blob，优先用原生分享
+  var isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+
+  // 方案1：iOS 原生分享（可存「文件」/发微信等）
+  if(isIOS && navigator.canShare){
+    try{
+      var file=new File([text], fname, {type:mime+';charset=utf-8'});
+      if(navigator.canShare({files:[file]})){
+        navigator.share({files:[file], title:'课时本笔记'}).then(function(){
+          closeExportMask(); toast('已导出 '+list.length+' 条笔记');
+        }).catch(function(){});
+        return;
+      }
+    }catch(e){}
+  }
+
+  // 方案2：标准 a[download]（桌面浏览器）
+  try{
+    var blob=new Blob([text], {type:mime+';charset=utf-8'});
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url; a.download=fname; a.style.display='none';
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 400);
+    closeExportMask();
+    toast('已导出 '+list.length+' 条笔记');
+    return;
+  }catch(e){}
+
+  // 方案3：兜底——新窗口打开，长按/全选保存
+  try{
+    var w=window.open('', '_blank');
+    if(w){
+      w.document.open();
+      w.document.write('<pre style="white-space:pre-wrap;font:14px/1.7 -apple-system,sans-serif;padding:16px">'+esc(body)+'</pre>');
+      w.document.close();
+      closeExportMask(); toast('已打开，请长按内容或点分享保存');
+    }else{ toast('请允许弹出窗口后重试'); }
+  }catch(e){ toast('导出失败，请重试'); }
 }
 function dateLabel(s){
   var d=parseYmd(s), t=new Date(), tm=new Date(t.getFullYear(),t.getMonth(),t.getDate());
@@ -1507,6 +1896,9 @@ document.addEventListener('click',function(e){
   var CAMEL={};   /* act 与 case 均已统一小写，无需别名 */
   if(CAMEL[act]) act=CAMEL[act];
   switch(act){
+    case 'exportnotes': openExportMask(); break;
+    case 'exportcancel': closeExportMask(); break;
+    case 'doexport': doExport((el.dataset.fmt||'txt').toLowerCase()); break;
     case 'toggle': {
       var c=findCourse(el.dataset.id);
       if(c){ c.done=!c.done; save(); renderAll(); }
